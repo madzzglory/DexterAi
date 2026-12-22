@@ -1,5 +1,5 @@
 
-const MODEL = "gemini-3.5-flash";
+const MODEL = "gemini-3.6-flash";
 
 const sleep = ms =>
   new Promise(resolve => setTimeout(resolve, ms));
