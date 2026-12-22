@@ -1,5 +1,7 @@
 
-const sleep = (ms) =>
+const MODEL = "gemini-3.6-flash";
+
+const sleep = ms =>
   new Promise(resolve => setTimeout(resolve, ms));
 
 export default async function handler(req, res) {
@@ -14,123 +16,90 @@ export default async function handler(req, res) {
 
   if (!apiKey) {
     return res.status(500).json({
-      error: "Gemini API Key belum dipasang di server."
+      error: "Gemini API Key belum dipasang."
     });
   }
 
-  try {
-    const { model, parts, systemText } = req.body || {};
+  const { parts, systemText } = req.body || {};
 
-    if (
-      typeof model !== "string" ||
-      !/^gemini-[a-zA-Z0-9.-]+$/.test(model) ||
-      !Array.isArray(parts) ||
-      parts.length === 0
-    ) {
-      return res.status(400).json({
-        error: "Request tidak valid."
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return res.status(400).json({
+      error: "Request tidak valid."
+    });
+  }
+
+  const endpoint =
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      45000
+    );
+
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{
+              text: systemText || ""
+            }]
+          },
+          contents: [{
+            role: "user",
+            parts
+          }]
+        })
       });
-    }
 
-    // Maksimal 2 percobaan untuk model yang sama.
-    let lastError = null;
+      const data = await response.json().catch(() => ({}));
 
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      try {
-        const controller = new AbortController();
-
-        const timeout = setTimeout(() => {
-          controller.abort();
-        }, 45000);
-
-        let response;
-
-        try {
-          response = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json"
-              },
-              signal: controller.signal,
-              body: JSON.stringify({
-                systemInstruction: {
-                  parts: [{
-                    text: systemText || ""
-                  }]
-                },
-                contents: [{
-                  role: "user",
-                  parts
-                }],
-                generationConfig: {
-                  temperature: 0.7
-                }
-              })
-            }
-          );
-        } finally {
-          clearTimeout(timeout);
-        }
-
-        const data = await response.json().catch(() => ({}));
-
-        if (!response.ok) {
-          const error = new Error(
-            data.error?.message || "Gemini API error"
-          );
-
-          error.status = response.status;
-          throw error;
-        }
-
+      if (response.ok) {
         const answer = data.candidates?.[0]?.content?.parts
-          ?.map(part => part.text || "")
+          ?.map(p => p.text || "")
           .join("");
 
-        if (!answer) {
-          return res.status(502).json({
-            error: "Gemini tidak memberikan jawaban teks."
-          });
-        }
-
         return res.status(200).json({
-          text: answer,
-          model
+          text: answer || "Tidak ada respons.",
+          model: MODEL
         });
-
-      } catch (error) {
-        lastError = error;
-
-        const status = error.status || 0;
-
-        // Jangan mengulang error API key atau model tidak ditemukan.
-        if (
-          status &&
-          ![429, 500, 502, 503, 504].includes(status)
-        ) {
-          return res.status(status).json({
-            error: error.message
-          });
-        }
-
-        // Retry hanya untuk gangguan sementara.
-        if (attempt < 2) {
-          await sleep(1000);
-        }
       }
+
+      const retryable = [429, 500, 502, 503, 504]
+        .includes(response.status);
+
+      if (!retryable || attempt === 3) {
+        return res.status(response.status).json({
+          error: data.error?.message || "Gemini API error",
+          model: MODEL,
+          retryable
+        });
+      }
+
+      await sleep(attempt * 1500);
+
+    } catch (error) {
+      if (attempt === 3) {
+        return res.status(503).json({
+          error: "Gemini sedang tidak dapat dihubungi. Coba lagi nanti.",
+          detail: error.name === "AbortError"
+            ? "Request timeout"
+            : error.message,
+          model: MODEL
+        });
+      }
+
+      await sleep(attempt * 1500);
+
+    } finally {
+      clearTimeout(timeout);
     }
-
-    return res.status(503).json({
-      error: "Gemini sedang sibuk. Silakan coba beberapa saat lagi.",
-      detail: lastError?.message || "Service unavailable",
-      retryable: true
-    });
-
-  } catch (error) {
-    return res.status(500).json({
-      error: error.message || "Internal server error."
-    });
   }
 }
