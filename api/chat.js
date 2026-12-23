@@ -28,7 +28,7 @@ export default async function handler(req, res) {
       timeout: 5000
     },
     {
-      name: "gemini-3.8-flash",
+      name: "gemini-3.5-flash",
       timeout: 10000
     }
   ];
