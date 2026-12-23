@@ -24,11 +24,11 @@ export default async function handler(req, res) {
 
   const MODELS = [
     {
-      name: "gemini-3.6-flash",
+      name: "gemini-3.8-flash",
       timeout: 5000
     },
     {
-      name: "gemini-3.5-flash",
+      name: "gemini-3.6-flash",
       timeout: 10000
     }
   ];
