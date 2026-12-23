@@ -22,16 +22,14 @@ export default async function handler(req, res) {
     });
   }
 
-  // Model utama dan cadangan.
-  // Pastikan model cadangan tersedia di Google AI Studio.
   const MODELS = [
     {
       name: "gemini-3.6-flash",
-      timeout: 10000
+      timeout: 5000
     },
     {
       name: "gemini-3.8-flash",
-      timeout: 15000
+      timeout: 10000
     }
   ];
 
@@ -75,9 +73,9 @@ export default async function handler(req, res) {
 
       if (!response.ok) {
         lastError =
-          data.error?.message || `Gemini API error: ${response.status}`;
+          data.error?.message ||
+          `Gemini API error: ${response.status}`;
 
-        // Coba model berikutnya jika server Gemini bermasalah.
         if (
           response.status === 429 ||
           response.status === 500 ||
@@ -93,24 +91,25 @@ export default async function handler(req, res) {
         });
       }
 
-      const text = data.candidates?.[0]?.content?.parts
+      const generatedText = data.candidates?.[0]?.content?.parts
         ?.map(part => part.text || "")
         .join("");
 
-      if (!text) {
+      if (!generatedText) {
         lastError = "Gemini tidak memberikan respons teks.";
         continue;
       }
 
       return res.status(200).json({
-        text,
+        text: generatedText,
         model: model.name
       });
 
     } catch (error) {
-      lastError = error.name === "AbortError"
-        ? `${model.name} timeout.`
-        : "Gagal menghubungi server Gemini.";
+      lastError =
+        error.name === "AbortError"
+          ? `${model.name} timeout.`
+          : "Gagal menghubungi server Gemini.";
 
     } finally {
       clearTimeout(timeout);
